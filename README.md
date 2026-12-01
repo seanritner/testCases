@@ -1,2 +1,0 @@
-# testCases
-UX Test Folder
