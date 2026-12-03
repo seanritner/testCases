@@ -20,6 +20,42 @@ main.quick-order{width:min(100% - 3rem, 1024px);max-width:none;min-height:0;marg
 .quick-order .pageheading{margin:0 0 1.25rem}
 .quick-order .listleft{padding-left:0}
 @media(max-width:640px){main.quick-order{width:calc(100% - 2rem)}.quick-order .pageheading{margin-bottom:1rem}}
+
+/* Compact product-match modal. Scoped so the Quick Order page is unchanged. */
+#modal {
+  width: min(840px, calc(100% - 2rem));
+  max-height: min(760px, calc(100dvh - 2rem));
+  --modal-gutter: clamp(14px, 2.5vw, 24px);
+}
+#modal .modalhead { padding: 22px 0 12px; }
+#modal .modalhead h2 { font-size: clamp(1.25rem, 2.75vw, 1.65rem); }
+#modal .modalhead p { margin-top: 8px; font-size: 1rem; }
+#modal .modalbody { padding: 12px var(--modal-gutter) 0; }
+#modal .group { margin-bottom: 12px; }
+#modal .group:last-child { margin-bottom: 0; }
+#modal .group h3 { padding: 10px 12px; font-size: 1rem; }
+#modal .card { min-height: 0; }
+#modal .card-choice {
+  grid-template-columns: 24px 56px minmax(0, 1fr) minmax(90px, 115px);
+  gap: 10px;
+  padding: 9px 10px;
+  align-items: center;
+}
+#modal .product-name { font-size: 1rem; line-height: 1.35; }
+#modal .part { font-size: .9rem; overflow-wrap: anywhere; }
+#modal .price { flex-basis: 110px; padding-top: 10px; font-size: .95rem; }
+#modal .modalfoot { padding: 12px var(--modal-gutter) 16px; }
+#modal .modalfoot button { font-size: 1rem; }
+@media (max-width: 600px) {
+  #modal .card-choice {
+    grid-template-columns: 20px 46px minmax(0, 1fr);
+    gap: 5px 8px;
+  }
+  #modal .card-choice .thumb { grid-row: span 2; }
+  #modal .card-choice .part { grid-column: 3; }
+  #modal .part strong { display: inline; margin-right: .25em; }
+  #modal .price { padding-top: 0; }
+}
 </style></head>
 <body>
 <main class="quick-order" aria-labelledby="quick-order-title"><div class="split pageheading"><h1 id="quick-order-title">Quick Order</h1><button id="toggle" class="primary" aria-controls="entry" aria-expanded="true">Add +</button></div>
