@@ -207,14 +207,22 @@ function renderOrder(){
  $('pendingText').textContent=pending.size?`${phrase(pending.size,'part number')} still ${pending.size===1?'needs':'need'} a product selection.`:'';
  $('missingText').textContent=missing.size?`No match found: ${[...missing].join(', ')}. Check the part number and try again.`:'';
 }
-function process(value,from){
+function process(value,from,isBulk=false){
  const codes=[...new Set(value.split(/[,\n\r]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))];
  if(codes.length>100){notify('Add up to 100 part numbers at a time.');return false}
  if(!codes.length){notify('Enter at least one part number.');return false}
  let added=0,combined=0,needs=0,notFound=0;missing.clear();
  for(const c of codes){if(itemMap.has(c)){add(itemMap.get(c))?combined++:added++}else if(Object.hasOwn(ambiguous,c)){pending.set(c,ambiguous[c]);needs++}else{missing.add(c);notFound++}}
 
- notify(added || combined ? 'Item(s) added' : '');renderOrder();if(needs)openMatches(from,{added,combined,notFound});return true;
+ notify(added || combined ? 'Item(s) added' : '');
+ renderOrder();
+ if(needs){
+   const bulkMatchCodes=isBulk&&!notFound?codes.filter(code=>pending.has(code)):[];
+   openMatches(from,{added,combined,notFound,bulkMatchCodes});
+ }else if(isBulk&&!notFound&&(added||combined)){
+   collapseEntry();
+ }
+ return true;
 }
 function progress(){
  $('commit').disabled=![...pending.keys()].some(code=>draft.get(code)?.size);
@@ -227,24 +235,33 @@ const matchLabels={
  'FST-0381':'zinc-plated','FST-0382':'stainless steel','ELT-0031':'1 roll','ELT-0032':'10-roll pack'
 };
 function modalProductName(p){return matchLabels[p.id]?`${p.name}, ${matchLabels[p.id]}`:p.name;}
+let bulkMatchCodes=[];
 function openMatches(from,context){
  if(!pending.size)return;trigger=from;
+ bulkMatchCodes=context?.bulkMatchCodes??[];
  $('modalTitle').textContent=pending.size===1?'Multiple products match your MFR #':'Multiple products match your MFR #s';
  const extra=context&&(context.added||context.combined)?(context.notFound?' Single matches were added.':' Everything else was added.'):'';
  $('modalIntro').textContent='Select the ones to add. They’ll be added at their minimum quantity.'+extra;
  $('groups').innerHTML=[...pending].map(([code,opts])=>`<section class="group" aria-labelledby="group-${code}"><h3 id="group-${code}">MFR # ${code} matched ${opts.length} products</h3>${opts.map(p=>`<div class="card ${code==='123'&&p.id==='111'?'has-pricing':''}"><label class="card-choice"><input type="checkbox" data-group="${code}" value="${p.id}" ${draft.get(code)?.has(p.id)?'checked':''}>${p.img?`<img class="thumb" src="${p.img}" alt="">`:'<span class="thumb thumb-empty" aria-hidden="true">◇</span>'}<span class="product-name"><small>${esc(p.brand)}</small>${esc(modalProductName(p))}</span><span class="part"><strong>Part #</strong>${esc(p.id)}</span></label>${code==='123'&&p.id==='111'?'<button type="button" class="text price" data-pricing>Contact for pricing</button>':''}</div>`).join('')}</section>`).join('');
  progress();modal.showModal();$('modalBody').scrollTop=0;$('modalTitle').focus();
 }
-function closeMatches(){modal.close();if(trigger&&!trigger.hidden&&!trigger.disabled)trigger.focus();else if(trigger)$('toggle').focus()}
+function closeMatches(){bulkMatchCodes=[];modal.close();if(trigger&&!trigger.hidden&&!trigger.disabled)trigger.focus();else if(trigger)$('toggle').focus()}
 function later(){notify(`Selections kept for this session. ${phrase(pending.size,'part number')} still ${pending.size===1?'needs':'need'} review.`);closeMatches()}
 $('groups').addEventListener('change',e=>{const box=e.target;if(!box.matches('input[type="checkbox"]'))return;const code=box.dataset.group;if(!draft.has(code))draft.set(code,new Set());box.checked?draft.get(code).add(box.value):draft.get(code).delete(box.value);progress()});
 $('commit').onclick=()=>{let added=0,combined=0;for(const [code] of pending){const choices=draft.get(code);if(!choices?.size)continue;for(const id of choices)add(itemMap.get(id))?combined++:added++;pending.delete(code);draft.delete(code)}
- renderOrder();notify('Item(s) added');const origin=trigger;closeMatches();if(origin===$('review')&&$('review').hidden)$('toggle').focus()};
+ renderOrder();notify('Item(s) added');
+ const origin=trigger;
+ const bulkSucceeded=(added||combined)&&bulkMatchCodes.length>0&&bulkMatchCodes.every(code=>!pending.has(code));
+ closeMatches();
+ if(bulkSucceeded)collapseEntry();
+ else if(origin===$('review')&&$('review').hidden)$('toggle').focus();
+};
 $('cross').onclick=later;
 $('groups').addEventListener('click',e=>{if(!e.target.matches('[data-pricing]'))return; e.target.textContent='Contact your sales rep';});modal.addEventListener('cancel',e=>{e.preventDefault();later()});
 $('review').onclick=e=>openMatches(e.currentTarget);
-$('batch').onsubmit=e=>{e.preventDefault();if(process($('bulk').value,e.submitter))$('bulk').value=''};
+$('batch').onsubmit=e=>{e.preventDefault();if(process($('bulk').value,e.submitter,true))$('bulk').value=''};
 $('single').onsubmit=e=>{e.preventDefault();if(process($('sku').value,e.submitter))$('sku').value=''};
+function collapseEntry(){setEntry(false);$('toggle').focus()}
 function setEntry(visible){$('entry').hidden=!visible;$('toggle').setAttribute('aria-expanded',String(visible))}
 $('toggle').onclick=()=>{setEntry($('entry').hidden);if(!$('entry').hidden)$('sku').focus()};$('hideEntry').onclick=()=>{setEntry(false);$('toggle').focus()};
 $('order').addEventListener('change',e=>{const input=e.target;const row=order.get(input.dataset.qty);if(!row)return;const qty=input.valueAsNumber;if(!Number.isInteger(qty)||qty<row.p.min){input.value=row.qty;notify(`Enter a whole quantity of at least ${row.p.min} for ${row.p.id}.`);return}row.qty=qty;notify(`Quantity updated for ${row.p.id}.`)});
