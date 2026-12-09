@@ -69,7 +69,7 @@ main.quick-order{width:min(100% - 3rem, 1024px);max-width:none;min-height:0;marg
 .alert-table td:last-child { text-align: right; white-space: nowrap; }
 .alert-table .text { font-weight: normal; }
 .alert-actions { display: flex; justify-content: flex-end; gap: .65rem; padding: 1.15rem .9rem; }
-#matchFollowup, #missingText { margin: .75rem 0; }
+#missingText { margin: .75rem 0; }
 #notice.notice { border: 0; background: #2b7463; color: white; text-align: center; font-weight: bold; }
 .line:target, .line:focus { outline: 2px solid #00736c; }
 </style></head>
@@ -96,10 +96,6 @@ main.quick-order{width:min(100% - 3rem, 1024px);max-width:none;min-height:0;marg
     <button type="button" class="primary" id="dismissAll">Dismiss All</button>
   </div>
 </section>
-<div id="matchFollowup" hidden>
-  <p id="pendingText"></p>
-  <button id="review" type="button" hidden>Review matches</button>
-</div>
 <p id="missingText" hidden></p>
 <div class="listtools"><div class="listleft"><div class="selection"><label><input type="checkbox" id="selectAll" disabled> Select all visible</label><span id="selectionCount">0 of 0 selected</span></div><div class="listactions"><details id="more"><summary id="moreButton" aria-disabled="true">More ⌄</summary><button id="removeSelected" type="button">Remove selected</button></details><button id="addCart" type="button" disabled>Add to Cart</button></div></div><form id="quickSearch"><label class="field" for="findSku">Search to add products</label><div class="searchwrap"><input id="findSku" required placeholder="Enter manufacturer or part number"><button type="submit" aria-label="Search and add part number">⌕</button></div></form></div><section aria-label="Order list"><p id="lineCount" class="productcount"></p><div id="order"></div></section>
 
@@ -141,12 +137,7 @@ const photoFor={"EL-1201":"conduit","EL-1202":"coupling","EL-1203":"compression"
 for(const p of itemMap.values()){p.img ||= thumbnails[photoFor[p.id]];}
 const ids=exact.map(x=>x.id);
 const activeScenario='stress';
-// Default part numbers shown in Bulk Upload when this test opens.
-const defaultBulkCodes = [
-  'EL-1215', 'GL-840L', 'CX-075', 'EL-1216',
-  'ST-910', 'CB-025', 'LB-110', 'TB-400',
-  'EL-1217', 'AN-038', 'TP-003',
-];
+const defaultBulkCodes = ['EL-1215', 'GL-840L', 'CX-075', 'EL-1216', 'ST-910', 'CB-025', 'LB-110', 'TB-400', 'EL-1217', 'AN-038', 'TP-003'];
 const scenarios={
  standard:{codes:[...ids.slice(0,3),'GL-840L',...ids.slice(3,7)]},
  mixed:{codes:[...ids.slice(0,3),'GL-840L','CX-075',...ids.slice(3,6)]},
@@ -202,10 +193,7 @@ function renderOrder(){
  updateSelection();
  for (const id of combinedAlerts.keys()) if (!order.has(id)) combinedAlerts.delete(id);
  renderProductAlerts();
- $('matchFollowup').hidden = !pending.size;
- $('review').hidden = !pending.size;
  $('missingText').hidden = !missing.size;
- $('pendingText').textContent=pending.size?`${phrase(pending.size,'part number')} still ${pending.size===1?'needs':'need'} a product selection.`:'';
  $('missingText').textContent=missing.size?`No match found: ${[...missing].join(', ')}. Check the part number and try again.`:'';
 }
 function process(value,from,isBulk=false){
@@ -215,15 +203,7 @@ function process(value,from,isBulk=false){
  let added=0,combined=0,needs=0,notFound=0;missing.clear();
  for(const c of codes){if(itemMap.has(c)){add(itemMap.get(c))?combined++:added++}else if(Object.hasOwn(ambiguous,c)){pending.set(c,ambiguous[c]);needs++}else{missing.add(c);notFound++}}
 
- notify(added || combined ? 'Item(s) added' : '');
- renderOrder();
- if(needs){
-   const bulkMatchCodes=isBulk&&!notFound?codes.filter(code=>pending.has(code)):[];
-   openMatches(from,{added,combined,notFound,bulkMatchCodes});
- }else if(isBulk&&!notFound&&(added||combined)){
-   collapseEntry();
- }
- return true;
+ notify(added || combined ? 'Item(s) added' : '');renderOrder();if(needs)openMatches(from,{added,combined,notFound,isBulk});else if(isBulk){retry([...missing]);collapseEntry()}return true;
 }
 function progress(){
  $('commit').disabled=![...pending.keys()].some(code=>draft.get(code)?.size);
@@ -236,31 +216,37 @@ const matchLabels={
  'FST-0381':'zinc-plated','FST-0382':'stainless steel','ELT-0031':'1 roll','ELT-0032':'10-roll pack'
 };
 function modalProductName(p){return matchLabels[p.id]?`${p.name}, ${matchLabels[p.id]}`:p.name;}
-let bulkMatchCodes=[];
+let matchIsBulk=false;
+function retry(codes){$('bulk').value=codes.join(', ');syncEntryButtons()}
 function openMatches(from,context){
+ matchIsBulk=context.isBulk;
  if(!pending.size)return;trigger=from;
- bulkMatchCodes=context?.bulkMatchCodes??[];
  $('modalTitle').textContent=pending.size===1?'Multiple products match your MFR #':'Multiple products match your MFR #s';
  const extra=context&&(context.added||context.combined)?(context.notFound?' Single matches were added.':' Everything else was added.'):'';
- $('modalIntro').textContent='Select the ones to add. They’ll be added at their minimum quantity.'+extra;
+ $('modalIntro').textContent='Select the products you want to add. Unselected products will be skipped.'+extra;
  $('groups').innerHTML=[...pending].map(([code,opts])=>`<section class="group" aria-labelledby="group-${code}"><h3 id="group-${code}">MFR # ${code} matched ${opts.length} products</h3>${opts.map(p=>`<div class="card ${code==='123'&&p.id==='111'?'has-pricing':''}"><label class="card-choice"><input type="checkbox" data-group="${code}" value="${p.id}" ${draft.get(code)?.has(p.id)?'checked':''}>${p.img?`<img class="thumb" src="${p.img}" alt="">`:'<span class="thumb thumb-empty" aria-hidden="true">◇</span>'}<span class="product-name"><small>${esc(p.brand)}</small>${esc(modalProductName(p))}</span><span class="part"><strong>Part #</strong>${esc(p.id)}</span></label>${code==='123'&&p.id==='111'?'<button type="button" class="text price" data-pricing>Contact for pricing</button>':''}</div>`).join('')}</section>`).join('');
  progress();modal.showModal();$('modalBody').scrollTop=0;$('modalTitle').focus();
 }
-function closeMatches(){bulkMatchCodes=[];modal.close();if(trigger&&!trigger.hidden&&!trigger.disabled)trigger.focus();else if(trigger)$('toggle').focus()}
-function later(){notify(`Selections kept for this session. ${phrase(pending.size,'part number')} still ${pending.size===1?'needs':'need'} review.`);closeMatches()}
+function closeMatches(){matchIsBulk=false;modal.close();if(trigger&&!trigger.hidden&&!trigger.disabled)trigger.focus();else if(trigger)$('toggle').focus()}
+function later(){const bulk=matchIsBulk;if(bulk)retry([...pending.keys(),...missing]);pending.clear();draft.clear();closeMatches();notify(bulk?'Product selection canceled. Submit the remaining part numbers to try again.':'Product selection canceled.');if(bulk)$('bulk').focus()}
 $('groups').addEventListener('change',e=>{const box=e.target;if(!box.matches('input[type="checkbox"]'))return;const code=box.dataset.group;if(!draft.has(code))draft.set(code,new Set());box.checked?draft.get(code).add(box.value):draft.get(code).delete(box.value);progress()});
-$('commit').onclick=()=>{let added=0,combined=0;for(const [code] of pending){const choices=draft.get(code);if(!choices?.size)continue;for(const id of choices)add(itemMap.get(id))?combined++:added++;pending.delete(code);draft.delete(code)}
+$('commit').onclick=()=>{
+ if($('commit').disabled)return;
+ const bulk=matchIsBulk;
+ for(const [code] of pending){
+   const choices=draft.get(code);
+   if(!choices?.size)continue;
+   for(const id of choices)add(itemMap.get(id));
+ }
+ pending.clear();draft.clear();
  renderOrder();notify('Item(s) added');
- const origin=trigger;
- const bulkSucceeded=(added||combined)&&bulkMatchCodes.length>0&&bulkMatchCodes.every(code=>!pending.has(code));
+ if(bulk)retry([...missing]);
  closeMatches();
- if(bulkSucceeded)collapseEntry();
- else if(origin===$('review')&&$('review').hidden)$('toggle').focus();
+ if(bulk)collapseEntry();
 };
 $('cross').onclick=later;
 $('groups').addEventListener('click',e=>{if(!e.target.matches('[data-pricing]'))return; e.target.textContent='Contact your sales rep';});modal.addEventListener('cancel',e=>{e.preventDefault();later()});
-$('review').onclick=e=>openMatches(e.currentTarget);
-$('batch').onsubmit=e=>{e.preventDefault();if(process($('bulk').value,e.submitter,true))$('bulk').value=''};
+$('batch').onsubmit=e=>{e.preventDefault();process($('bulk').value,e.submitter,true)};
 $('single').onsubmit=e=>{e.preventDefault();if(process($('sku').value,e.submitter))$('sku').value=''};
 function collapseEntry(){setEntry(false);$('toggle').focus()}
 function setEntry(visible){$('entry').hidden=!visible;$('toggle').setAttribute('aria-expanded',String(visible))}
